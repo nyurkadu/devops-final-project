@@ -1,0 +1,13 @@
+# Terraform: local cache and state must never get into git
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Python
+__pycache__/
+*.pyc
+
+# Local secrets and kubeconfig files
+.env
+kubeconfig*
