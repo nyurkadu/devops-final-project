@@ -13,6 +13,10 @@ __pycache__/
 # Node
 node_modules/
 
+# Personal working notes
+tag.txt
+current_dev-state.txt
+
 # Local secrets and kubeconfig files
 .env
 kubeconfig*
