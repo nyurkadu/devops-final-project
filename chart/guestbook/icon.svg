@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Guestbook">
+  <rect width="128" height="128" rx="24" fill="#1f4e96"/>
+  <!-- open book -->
+  <path d="M64 40 C52 32 36 30 22 33 V93 C36 90 52 92 64 100 Z" fill="#ffffff"/>
+  <path d="M64 40 C76 32 92 30 106 33 V93 C92 90 76 92 64 100 Z" fill="#e4eaf5"/>
+  <!-- lines of text on the left page -->
+  <g stroke="#1f4e96" stroke-width="4" stroke-linecap="round" opacity="0.55">
+    <path d="M31 48 C39 47 47 48 54 51"/>
+    <path d="M31 61 C39 60 47 61 54 64"/>
+    <path d="M31 74 C39 73 47 74 54 77"/>
+  </g>
+  <!-- pen on the right page -->
+  <g transform="rotate(40 85 62)">
+    <rect x="81" y="38" width="8" height="38" rx="2" fill="#f2a33a"/>
+    <path d="M81 76 H89 L85 88 Z" fill="#14315f"/>
+  </g>
+</svg>

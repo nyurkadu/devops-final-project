@@ -1,0 +1,30 @@
+# Number of backend pods
+replicaCount: 1
+
+image:
+  repository: ghcr.io/nyurkadu/devops-final-project
+  # The pipeline rewrites this line on every push (short commit SHA)
+  tag: "77bcd52"
+
+service:
+  type: LoadBalancer
+  port: 80          # port of the cloud load balancer
+  targetPort: 8000  # port of the application inside the container
+
+db:
+  name: guestbook
+  port: "5432"
+  # Kubernetes Secret with keys DB_USER and DB_PASSWORD.
+  # It is created by hand with kubectl and is NOT stored in git.
+  secretName: guestbook-db
+
+postgres:
+  image: postgres:16-alpine
+  storage: 1Gi
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

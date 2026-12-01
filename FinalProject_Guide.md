@@ -1208,7 +1208,10 @@ description: Guestbook backend (Flask) with PostgreSQL
 type: application
 version: 0.1.0
 appVersion: "1.0"
+icon: https://raw.githubusercontent.com/nyurkadu/devops-final-project/main/chart/guestbook/icon.svg
 ```
+
+- `icon` — адрес картинки чарта. Поле необязательное: без него `helm lint` печатает `[INFO] Chart.yaml: icon is recommended` — это подсказка, а не ошибка. Сама картинка лежит в репозитории: `chart\guestbook\icon.svg`. Адрес начнёт открываться после `git push`.
 
 `chart\guestbook\values.yaml` — всё, что может меняться. В `tag` стоит SHA из этапа 2 — тег первого образа, который собрал pipeline: `77bcd52`. Потом эту строку будет переписывать сам pipeline.
 
