@@ -1,0 +1,47 @@
+# Values for the alloy chart: Alloy reads pod logs and sends them to Loki
+
+controller:
+  type: deployment
+  replicas: 1
+
+alloy:
+  configMap:
+    content: |
+      // 1. Find all pods in the "guestbook" namespace
+      discovery.kubernetes "pods" {
+        role = "pod"
+        namespaces {
+          names = ["guestbook"]
+        }
+      }
+
+      // 2. Turn Kubernetes metadata into short labels for Loki
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          target_label  = "app"
+        }
+      }
+
+      // 3. Read the logs of these pods through the Kubernetes API
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.default.receiver]
+      }
+
+      // 4. Send the logs to Loki
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+        }
+      }

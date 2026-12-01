@@ -1,0 +1,28 @@
+# Values for the kube-prometheus-stack chart (Prometheus + Grafana)
+
+grafana:
+  admin:
+    # Login and password come from a Secret created by hand (not stored in git)
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.monitoring.svc:3100
+
+# Alerts are not required in this project: saves memory on the small node
+alertmanager:
+  enabled: false
+
+# In AKS the control plane is managed by Azure and cannot be scraped
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
