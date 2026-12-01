@@ -38,7 +38,9 @@
 | Папка проекта | `C:\Users\avila\devops\devops-final-project` |
 | GitHub-репозиторий | `nyurkadu/devops-final-project` (публичный) |
 | Образ | `ghcr.io/nyurkadu/devops-final-project` |
+| Тег первого собранного образа | `77bcd52` |
 | Группа ресурсов для state | `rg-tfstate-avi` |
+| Storage account для state | `tfstateavi31765` (контейнер `tfstate`) |
 | Группа ресурсов проекта | `rg-finalproject-avi` |
 | Кластер AKS | `aks-finalproject-avi` |
 | Namespace приложения | `guestbook` |
@@ -808,6 +810,7 @@ $SA
 - `$SA = ...` — переменная PowerShell. Она живёт, пока открыто это окно терминала.
 - `Get-Random -Minimum 10000 -Maximum 99999` — случайное пятизначное число.
 - Вторая строка печатает получившееся имя. **Запиши его** — оно понадобится в файле `versions.tf`.
+- У тебя этот шаг уже выполнен, аккаунт называется **`tfstateavi31765`**. Заново его создавать не нужно. В новом окне терминала задай переменную так: `$SA = "tfstateavi31765"`.
 
 ```powershell
 az group create --name rg-tfstate-avi --location eastus
@@ -823,6 +826,7 @@ az storage account create `
   --resource-group rg-tfstate-avi `
   --location eastus `
   --sku Standard_LRS `
+  --min-tls-version TLS1_2 `
   --allow-blob-public-access false
 ```
 
@@ -830,7 +834,21 @@ az storage account create `
 - `--name $SA` — имя из переменной.
 - `--resource-group rg-tfstate-avi` — в какой группе создать.
 - `--sku Standard_LRS` — самый дешёвый тариф: обычные диски, три копии в одном дата-центре.
+- `--min-tls-version TLS1_2` — принимать подключения только по TLS 1.2 и новее. Без этого параметра аккаунт создаётся с минимальной версией `TLS1_0`, которая выведена из эксплуатации.
 - `--allow-blob-public-access false` — запретить анонимный доступ к файлам. В state бывают чувствительные данные.
+- Предупреждение `The --min-tls-version argument values TLS1_0 and TLS1_1 have been retired ...` Azure CLI печатает при каждом создании аккаунта. Это не ошибка: команда выполнена, если в ответе есть `"provisioningState": "Succeeded"`.
+
+`tfstateavi31765` был создан ещё без `--min-tls-version`, поэтому у него осталась версия `TLS1_0`. Исправь это один раз:
+
+```powershell
+az storage account update `
+  --name tfstateavi31765 `
+  --resource-group rg-tfstate-avi `
+  --min-tls-version TLS1_2
+```
+
+- `az storage account update` — изменить настройки существующего аккаунта. Данные и контейнер `tfstate` при этом не затрагиваются.
+- Проверка: `az storage account show --name tfstateavi31765 --resource-group rg-tfstate-avi --query minimumTlsVersion -o tsv` — вывод `TLS1_2`.
 
 ```powershell
 az storage container create `
@@ -859,8 +877,9 @@ az storage container list --account-name $SA --auth-mode key --query "[].name" -
 | Симптом | Что делать |
 |---|---|
 | `The storage account named ... is already taken` | Имя занято кем-то в мире. Выполни строку с `Get-Random` ещё раз. |
+| При создании контейнера длинное сообщение `There are no credentials provided in your command and environment...` | Это не ошибка, а справка: с `--auth-mode key` Azure CLI сам запросил ключ аккаунта через твой `az login`. Контейнер создан, если в конце есть `"created": true`. |
 | `AuthorizationFailed` при создании группы | У твоего пользователя нет права создавать группы ресурсов. Спроси преподавателя, в какой группе тебе можно работать, и используй её имя вместо `rg-tfstate-avi` (и здесь, и в `versions.tf`). |
-| `$SA` пустая | Ты открыл новое окно терминала. Задай заново: `$SA = "записанное_имя"`. |
+| `$SA` пустая | Ты открыл новое окно терминала. Задай заново: `$SA = "tfstateavi31765"`. |
 
 ### Шаг 3.2. Файлы Terraform
 
@@ -868,7 +887,7 @@ az storage container list --account-name $SA --auth-mode key --query "[].name" -
 New-Item -ItemType Directory -Force terraform
 ```
 
-`terraform\versions.tf` — версии и backend. **Замени `CHANGE_ME` на имя своего storage account.**
+`terraform\versions.tf` — версии и backend. В `storage_account_name` стоит имя твоего storage account из шага 3.1 — `tfstateavi31765`. Если создашь хранилище заново с другим именем, поменяй его здесь.
 
 ```hcl
 terraform {
@@ -884,7 +903,7 @@ terraform {
   # Remote state: the file lives in Azure Blob Storage, not in the repository
   backend "azurerm" {
     resource_group_name  = "rg-tfstate-avi"
-    storage_account_name = "CHANGE_ME"
+    storage_account_name = "tfstateavi31765"
     container_name       = "tfstate"
     key                  = "final-project.tfstate"
   }
@@ -952,6 +971,13 @@ resource "azurerm_kubernetes_cluster" "aks" {
     network_plugin      = "azure"
     network_plugin_mode = "overlay"
   }
+
+  # "Manual" is the default: nodes come only from the node pool above.
+  # Written out explicitly because the VS Code Terraform extension reports
+  # a false "Too few blocks specified" error when the block is missing.
+  node_provisioning_profile {
+    mode = "Manual"
+  }
 }
 ```
 
@@ -967,6 +993,7 @@ resource "azurerm_kubernetes_cluster" "aks" {
 | `default_node_pool` | Группа узлов: **один** узел (`node_count = 1`) размера `Standard_B2as_v2` — как требует задание. Автомасштабирование не включаем. |
 | `identity { type = "SystemAssigned" }` | Azure сам создаёт для кластера служебную учётную запись. Кластеру она нужна, чтобы создавать балансировщики и диски. Паролей при этом нет. |
 | `network_profile` | Сеть: плагин Azure CNI в режиме overlay — поды получают адреса из отдельной внутренней сети. Это современный вариант по умолчанию. |
+| `node_provisioning_profile { mode = "Manual" }` | Узлы берутся только из группы узлов выше, Azure не добавляет их сам (режим `Auto`). `Manual` — значение по умолчанию; блок записан явно, потому что без него расширение Terraform в VS Code показывает ложную ошибку `Too few blocks specified`. `terraform validate` проходит в обоих случаях. |
 
 `terraform\outputs.tf` — что напечатать после создания:
 
@@ -998,6 +1025,7 @@ terraform -chdir=terraform init
 
 - `-chdir=terraform` — выполнить команду так, как будто мы находимся в папке `terraform`. Позволяет не уходить из корня проекта.
 - `init` — скачать плагин `azurerm` и подключиться к backend. Выполняется один раз (и после изменения блока `backend` или версий).
+- Плагин у тебя уже скачан (`azurerm` 4.81.0, версия записана в `terraform\.terraform.lock.hcl`) командой `terraform -chdir=terraform init -backend=false` — она скачивает плагины, но не подключается к backend. Поэтому обычный `init` всё равно нужен: он подключит хранилище state. Ожидаемая строка в выводе: `Successfully configured the backend "azurerm"!`
 
 ```powershell
 terraform -chdir=terraform fmt
@@ -1036,7 +1064,7 @@ az aks get-credentials `
 kubectl config current-context
 kubectl get nodes -o wide
 terraform -chdir=terraform output
-az storage blob list --account-name <имя_storage> --container-name tfstate --auth-mode key --query "[].name" -o tsv
+az storage blob list --account-name tfstateavi31765 --container-name tfstate --auth-mode key --query "[].name" -o tsv
 git status
 ```
 
@@ -1108,7 +1136,7 @@ version: 0.1.0
 appVersion: "1.0"
 ```
 
-`chart\guestbook\values.yaml` — всё, что может меняться. **Замени `CHANGE_ME` на SHA из этапа 2.**
+`chart\guestbook\values.yaml` — всё, что может меняться. В `tag` стоит SHA из этапа 2 — тег первого образа, который собрал pipeline: `77bcd52`. Потом эту строку будет переписывать сам pipeline.
 
 ```yaml
 # Number of backend pods
@@ -1117,7 +1145,7 @@ replicaCount: 1
 image:
   repository: ghcr.io/nyurkadu/devops-final-project
   # The pipeline rewrites this line on every push (short commit SHA)
-  tag: "CHANGE_ME"
+  tag: "77bcd52"
 
 service:
   type: LoadBalancer
@@ -2062,11 +2090,11 @@ flowchart LR
 ```powershell
 az login
 az group create --name rg-tfstate-avi --location eastus
-az storage account create --name <storage> --resource-group rg-tfstate-avi --location eastus --sku Standard_LRS --allow-blob-public-access false
-az storage container create --name tfstate --account-name <storage> --auth-mode key
+az storage account create --name tfstateavi31765 --resource-group rg-tfstate-avi --location eastus --sku Standard_LRS --min-tls-version TLS1_2 --allow-blob-public-access false
+az storage container create --name tfstate --account-name tfstateavi31765 --auth-mode key
 ```
 
-Имя `<storage>` должно совпадать с `storage_account_name` в `terraform/versions.tf`.
+Имя `tfstateavi31765` записано в `storage_account_name` в `terraform/versions.tf`. Оно уникально во всём Azure: если разворачиваешь проект в другой подписке, придумай своё имя и поменяй его в обоих местах.
 
 ### 2. Кластер
 
