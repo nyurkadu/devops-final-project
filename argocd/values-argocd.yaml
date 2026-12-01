@@ -1,0 +1,7 @@
+configs:
+  params:
+    server.insecure: true    # UI over plain HTTP, so no certificate warnings behind port-forward
+dex:
+  enabled: false             # no SSO, we log in as admin
+notifications:
+  enabled: false             # not needed in this project
