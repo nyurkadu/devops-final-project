@@ -4,7 +4,7 @@ replicaCount: 1
 image:
   repository: ghcr.io/nyurkadu/devops-final-project
   # The pipeline rewrites this line on every push (short commit SHA)
-  tag: "77bcd52"
+  tag: "3fe8b9f"
 
 service:
   type: LoadBalancer
