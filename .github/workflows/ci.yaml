@@ -37,3 +37,13 @@ jobs:
           context: ./app
           push: true
           tags: ${{ env.IMAGE }}:${{ env.TAG }}
+
+      - name: Write new tag to values.yaml and push
+        run: |
+          sed -i "s/^  tag: .*/  tag: \"${TAG}\"/" chart/guestbook/values.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add chart/guestbook/values.yaml
+          git commit -m "ci: deploy image ${TAG}"
+          git pull --rebase origin main
+          git push origin main
