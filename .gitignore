@@ -7,6 +7,11 @@
 # Python
 __pycache__/
 *.pyc
+.venv/
+.mypy_cache/
+
+# Node
+node_modules/
 
 # Local secrets and kubeconfig files
 .env
