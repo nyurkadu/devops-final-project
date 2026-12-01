@@ -612,7 +612,24 @@ docker rm -f guestbook-app
 
 - `docker rm` — удалить контейнер; `-f` (force) — даже если он работает.
 
-Теперь повтори команду `docker run ... guestbook:local` из шага 1.6 и открой страницу — сообщения на месте, потому что они лежат в базе, а не в контейнере приложения.
+Теперь запусти контейнер приложения заново — той же командой, что и в шаге 1.6:
+
+```powershell
+docker run -d --name guestbook-app `
+  --network guestbook-net `
+  -p 8000:8000 `
+  -e DB_HOST=guestbook-db `
+  -e DB_NAME=guestbook `
+  -e DB_USER=guestbook `
+  -e DB_PASSWORD=localpass `
+  guestbook:local
+```
+
+- Запускать нужно **только приложение**. Контейнер базы `guestbook-db` мы не удаляли, он продолжает работать. Если повторить команду `docker run ... postgres:16-alpine`, Docker ответит `Conflict. The container name "/guestbook-db" is already in use` — это не поломка, просто пропусти эту команду.
+- Образ пересобирать не нужно: `guestbook:local` уже собран, новый контейнер создаётся из него за секунду.
+- Проверь, что работают оба контейнера: `docker ps --filter name=guestbook` — в списке `guestbook-app` и `guestbook-db` со статусом `Up`.
+
+Открой `http://localhost:8000` — сообщения на месте, потому что они лежат в базе (в томе `guestbook-data`), а не в контейнере приложения. Удалённый контейнер приложения не хранил ничего, кроме самого процесса.
 
 **Если не работает:**
 
@@ -670,20 +687,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Make image tag from commit SHA
         run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./app
           push: true
@@ -701,10 +718,10 @@ jobs:
 | `permissions: contents: write` | Разрешить токену делать коммиты в репозиторий. Понадобится на этапе 5. |
 | `env: IMAGE` | Имя образа: `ghcr.io/` + `владелец/репозиторий`. `${{ github.repository }}` GitHub подставляет сам. |
 | `runs-on: ubuntu-latest` | Задание выполняется на временной виртуальной машине GitHub с Ubuntu. |
-| `actions/checkout@v4` | Скачать код репозитория на эту машину. |
+| `actions/checkout@v7` | Скачать код репозитория на эту машину. |
 | `echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"` | `GITHUB_SHA` — полный SHA коммита; `${GITHUB_SHA::7}` — его первые 7 символов. Запись в файл `$GITHUB_ENV` делает переменную `TAG` доступной следующим шагам. |
-| `docker/login-action@v3` | Войти в реестр `ghcr.io`. Логин — `${{ github.actor }}` (кто запустил pipeline), пароль — `${{ secrets.GITHUB_TOKEN }}`. |
-| `docker/build-push-action@v6` | Собрать образ из папки `./app` (`context`), отправить в реестр (`push: true`) под именем `IMAGE:TAG` (`tags`). |
+| `docker/login-action@v4` | Войти в реестр `ghcr.io`. Логин — `${{ github.actor }}` (кто запустил pipeline), пароль — `${{ secrets.GITHUB_TOKEN }}`. |
+| `docker/build-push-action@v7` | Собрать образ из папки `./app` (`context`), отправить в реестр (`push: true`) под именем `IMAGE:TAG` (`tags`). |
 
 Про секреты: `GITHUB_TOKEN` — это секрет из GitHub Secrets, который GitHub **сам** создаёт на время каждого запуска. Он живёт несколько минут и нигде не записан. Своих токенов в репозитории нет — требование «pipeline берёт секреты из GitHub Secrets» выполнено.
 
@@ -1565,20 +1582,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Make image tag from commit SHA
         run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./app
           push: true
