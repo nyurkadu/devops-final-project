@@ -259,12 +259,13 @@ def get_conn():
     )
 
 
-def query(sql, params=None, fetch=False):
+def query(sql, params=None, fetch=False) -> list[tuple]:
+    # Returns the rows when fetch=True, otherwise an empty list.
     conn = get_conn()
     try:
         with conn, conn.cursor() as cur:  # "with conn" commits the transaction
             cur.execute(sql, params)
-            return cur.fetchall() if fetch else None
+            return cur.fetchall() if fetch else []
     finally:
         conn.close()
 
@@ -336,13 +337,29 @@ init_db()
 ### Шаг 1.3. Зависимости: app\requirements.txt
 
 ```text
-flask==3.1.0
+Flask==3.1.3
 gunicorn==23.0.0
-psycopg2-binary==2.9.10
+psycopg2-binary==2.9.13
 ```
 
 - `flask` — веб-фреймворк; `gunicorn` — сервер, который запускает Flask в контейнере (встроенный сервер Flask только для разработки); `psycopg2-binary` — драйвер PostgreSQL.
 - Версии указаны точно (`==`), чтобы сборка сегодня и через месяц давала один и тот же результат.
+- Все три строки обязательны. Без `gunicorn` образ соберётся, но контейнер не запустится: `exec: "gunicorn": executable file not found in $PATH`, статус контейнера — `Created`, а `http://localhost:8000` не открывается.
+
+#### Локальное окружение для редактора (необязательно)
+
+Чтобы VS Code не подчёркивал импорты `flask` и `psycopg2`, нужен виртуальный env с зависимостями. Он используется только редактором и `mypy`; в образ не попадает.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+```
+
+- `requirements-dev.txt` (в корне проекта) подключает `app/requirements.txt` и добавляет `types-psycopg2` и `mypy` — они нужны только для проверки типов.
+- Интерпретатор `.venv` уже указан в `.vscode\settings.json`. Если ошибки остались — `Ctrl+Shift+P` → **Python: Select Interpreter** → `.venv`.
+- Проверка типов: `python -m mypy app\app.py` — должно быть `Success: no issues found`.
+- Папка `.venv` в git не попадает (она в `.gitignore`).
 
 ### Шаг 1.4. Страница: три файла
 
@@ -604,6 +621,7 @@ docker rm -f guestbook-app
 | Страница не открывается | `docker ps -a` (`-a` — показать и остановленные контейнеры). Если у `guestbook-app` статус `Exited` — смотри `docker logs guestbook-app`. |
 | В логах `database is not ready` много раз, потом `database is not reachable` | Приложение не видит базу. Проверь, что оба контейнера запущены с `--network guestbook-net`, а `DB_HOST` совпадает с именем контейнера базы. |
 | В логах `password authentication failed` | Пароль в `DB_PASSWORD` не совпадает с `POSTGRES_PASSWORD`. Если ты менял пароль после первого запуска — старый остался в томе: `docker rm -f guestbook-db`, `docker volume rm guestbook-data` и запусти базу заново. |
+| Контейнер `guestbook-app` в статусе `Created`, в `docker inspect` ошибка `"gunicorn": executable file not found` | В `app\requirements.txt` нет `gunicorn`. Добавь строку из шага 1.3, пересобери образ (`docker build -t guestbook:local ./app`), удали контейнер (`docker rm guestbook-app`) и запусти его заново. |
 | `port is already allocated` | Порт 8000 занят. Используй другой порт хоста: `-p 8001:8000` и открывай http://localhost:8001. |
 | `The container name ... is already in use` | Контейнер с таким именем уже есть: `docker rm -f <имя>` и повтори. |
 | Изменил код, а страница старая | Образ нужно пересобрать: `docker build ...`, затем `docker rm -f guestbook-app` и `docker run ...` заново. В браузере — Ctrl+F5. |

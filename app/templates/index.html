@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Guestbook</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <h1>Guestbook v1</h1>
+
+    <form id="form">
+      <input id="name" placeholder="Your name" maxlength="50" required>
+      <input id="text" placeholder="Your message" maxlength="500" required>
+      <button type="submit">Send</button>
+    </form>
+
+    <p id="status"></p>
+    <ul id="messages"></ul>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
