@@ -19,6 +19,6 @@
   },
   "homepage": "https://github.com/nyurkadu/devops-final-project#readme",
   "dependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.66.1"
   }
 }
