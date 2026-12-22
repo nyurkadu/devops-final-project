@@ -13,9 +13,10 @@ grafana:
       access: proxy
       url: http://loki.monitoring.svc:3100
 
-# Alerts are not required in this project: saves memory on the small node
+# Alertmanager receives alerts from Prometheus and shows them in its own UI.
+# No recipients (e-mail, chat) are configured: alerts are only visible in the UI.
 alertmanager:
-  enabled: false
+  enabled: true
 
 # In AKS the control plane is managed by Azure and cannot be scraped
 kubeControllerManager:

@@ -1,6 +1,6 @@
 # Финальный проект DevOps — пошаговая инструкция
 
-**Проект:** гостевая книга (Guestbook) — Flask + PostgreSQL в AKS, сборка в GitHub Actions, выкатка через Argo CD, мониторинг Prometheus + Grafana + Loki + Alloy.
+**Проект:** гостевая книга (Guestbook) — Flask + PostgreSQL в AKS, сборка в GitHub Actions, выкатка через Argo CD, мониторинг Prometheus + Grafana + Loki + Alloy + Alertmanager.
 
 **Для кого:** студент курса, хост — Windows 11 с Docker Desktop, терминал — PowerShell 7.
 
@@ -1826,9 +1826,10 @@ grafana:
       access: proxy
       url: http://loki.monitoring.svc:3100
 
-# Alerts are not required in this project: saves memory on the small node
+# Alertmanager receives alerts from Prometheus and shows them in its own UI.
+# No recipients (e-mail, chat) are configured: alerts are only visible in the UI.
 alertmanager:
-  enabled: false
+  enabled: true
 
 # In AKS the control plane is managed by Azure and cannot be scraped
 kubeControllerManager:
@@ -1843,7 +1844,7 @@ kubeProxy:
 
 - `grafana.admin.existingSecret` — логин и пароль Grafana берутся из секрета, который мы создадим руками. В файле только имя секрета и имена ключей.
 - `additionalDataSources` — сразу подключить Loki как источник данных в Grafana.
-- `alertmanager.enabled: false` — оповещения в задании не нужны, экономим память узла.
+- `alertmanager.enabled: true` — установить Alertmanager: он принимает оповещения (alerts) от Prometheus. В задании он не обязателен, включаем его для показа. Получателей (почта, мессенджер) не настраиваем — оповещения видны только в его интерфейсе. Как на него посмотреть — в шаге 6.7.
 - Четыре блока `kube...: enabled: false` — в AKS управляющие компоненты спрятаны у Azure, собрать с них метрики нельзя. Без этих строк Prometheus показывал бы ложные ошибки.
 
 `monitoring\values-loki.yaml`:
@@ -1967,6 +1968,15 @@ kubectl -n monitoring create secret generic grafana-admin `
 
 - Одинарные кавычки вокруг пароля нужны, чтобы PowerShell не трактовал спецсимволы (`$`, `!` и другие).
 - Ключи `admin-user` и `admin-password` — те самые имена, что указаны в `values-prometheus.yaml`.
+- Обратная кавычка в конце строки обязательна. Без неё последняя строка не попадёт в команду, секрет создастся без ключа `admin-password`, и Grafana не запустится.
+
+**Проверка:** в секрете должно быть оба ключа.
+
+```powershell
+kubectl -n monitoring describe secret grafana-admin
+```
+
+В разделе `Data` — две строки: `admin-password` и `admin-user`. Сами значения команда не показывает, только их длину.
 
 ### Шаг 6.3. Установить чарты
 
@@ -2019,7 +2029,7 @@ kubectl top nodes
 - `helm list -n monitoring` — список релизов; все три в статусе `deployed`.
 - `kubectl top nodes` — сколько процессора и памяти занято на узле. Памяти должно быть занято заметно меньше 100%.
 
-Все поды `Running`. Должны быть: `monitoring-grafana-...`, `prometheus-monitoring-...-0`, `monitoring-kube-state-metrics-...`, `monitoring-prometheus-node-exporter-...`, оператор, `loki-0`, `alloy-...`.
+Все поды `Running`. Должны быть: `monitoring-grafana-...`, `prometheus-monitoring-...-0`, `alertmanager-monitoring-...-0`, `monitoring-kube-state-metrics-...`, `monitoring-prometheus-node-exporter-...`, оператор, `loki-0`, `alloy-...`.
 
 ### Шаг 6.4. Открыть Grafana
 
@@ -2110,6 +2120,53 @@ kubectl -n monitoring label configmap guestbook-dashboard grafana_dashboard=1
 - `{namespace="guestbook", app="guestbook"} |= "POST /api/messages"` — все отправки формы из журнала запросов.
 - `{namespace="guestbook", app="guestbook"} != "/health"` — всё, кроме проверок Kubernetes (`!=` — исключить строки с текстом).
 
+### Шаг 6.7. Alertmanager: оповещения
+
+Как устроена цепочка:
+
+- **Prometheus** постоянно проверяет правила (rules). Правило — это запрос PromQL с условием, например «под не готов дольше 15 минут». Чарт `kube-prometheus-stack` ставит готовый набор правил для Kubernetes.
+- Когда условие правила выполняется, Prometheus отправляет оповещение (alert) в **Alertmanager**.
+- **Alertmanager** группирует оповещения, умеет их временно заглушать (silence) и рассылает получателям — в почту или мессенджер. Получателей мы не настраивали, поэтому оповещения видны только в его интерфейсе.
+
+Если мониторинг был установлен раньше с `alertmanager.enabled: false`, примени изменение той же командой из шага 6.3: `helm upgrade --install monitoring ...`. При установке с нуля ничего дополнительно делать не нужно.
+
+Проверь, что под работает:
+
+```powershell
+kubectl -n monitoring get pods -l app.kubernetes.io/name=alertmanager
+```
+
+- `-l <метка>=<значение>` — показать только поды с этой меткой.
+- Ожидаем под `alertmanager-monitoring-kube-prometheus-alertmanager-0` в состоянии `2/2 Running`.
+
+Открой интерфейс. В отдельном окне терминала:
+
+```powershell
+kubectl -n monitoring port-forward service/monitoring-kube-prometheus-alertmanager 9093:9093
+```
+
+Открой `http://localhost:9093`. Логина и пароля нет.
+
+**Проверка:** на вкладке **Alerts** есть оповещение `Watchdog`. Оно появляется через 1–2 минуты после установки.
+
+- `Watchdog` («сторож») горит **всегда**, так задумано. Это контрольный сигнал: раз он дошёл до Alertmanager, вся цепочка «правило → Prometheus → Alertmanager» работает. В настоящих проектах его отправляют во внешний сервис, который поднимает тревогу, если сигнал **пропал**.
+- Рядом могут быть и другие оповещения — это нормально, набор правил большой.
+- Нажми на оповещение, чтобы увидеть его метки: `alertname`, `severity`, `prometheus`.
+- Вкладка **Status** показывает конфигурацию. Получатель там один — `null`, то есть «никуда не отправлять».
+- Вкладка **Silences** — заглушки: можно временно отключить оповещение по меткам, например на время плановых работ.
+
+Посмотреть, какие правила установлены:
+
+```powershell
+kubectl -n monitoring get prometheusrules
+```
+
+- `PrometheusRule` — объект Kubernetes с набором правил. Их читает оператор и передаёт в Prometheus. Правило `Watchdog` лежит в наборе `monitoring-kube-prometheus-general.rules`.
+
+Те же правила видны в Grafana: слева **Alerting → Alert rules** (в Grafana 13 пункты меню могут называться немного иначе).
+
+Своих правил для приложения мы не добавляли: готовые правила срабатывают медленно (обычно через 15 минут после сбоя), поэтому на защите показываем `Watchdog` и сам интерфейс.
+
 Закоммить:
 
 ```powershell
@@ -2125,6 +2182,11 @@ git push
 |---|---|
 | Под `Pending` | `kubectl -n monitoring describe pod <имя>`. Если `Insufficient memory` — проверь, что в `values-loki.yaml` выключены `chunksCache` и `resultsCache`. |
 | `helm` падает по таймауту | `kubectl -n monitoring get pods` — найди под не в `Running`, посмотри `describe` и `logs`. После исправления повтори ту же команду `helm upgrade --install`. |
+| Установка `monitoring` падает: `resource Deployment/monitoring/monitoring-grafana not ready. status: Failed, message: Progress deadline exceeded`, под `monitoring-grafana-...` в статусе `CreateContainerConfigError` | В секрете `grafana-admin` нет нужного ключа. Проверь: `kubectl -n monitoring describe pod -l app.kubernetes.io/name=grafana` — в конце будет `couldn't find key admin-password in Secret monitoring/grafana-admin`. Пересоздай секрет с обоими ключами: `kubectl -n monitoring create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password='<пароль>' --dry-run=client -o yaml \| kubectl apply -f -`. Под запустится сам за 1–2 минуты (`3/3 Running`). Затем повтори команду `helm upgrade --install monitoring ...` — релиз перейдёт из `failed` в `deployed`. |
+| `secrets "grafana-admin" already exists` | `kubectl create` не перезаписывает существующий секрет. Используй вариант с `--dry-run=client -o yaml \| kubectl apply -f -` из строки выше. |
+| В Alertmanager нет `Watchdog` | Подожди 2 минуты после установки. Проверь, что работают оба пода: `kubectl -n monitoring get pods` — `prometheus-monitoring-...-0` и `alertmanager-monitoring-...-0`. |
+| Нет пода `alertmanager-...-0` | В `values-prometheus.yaml` должно быть `alertmanager: enabled: true`. Повтори `helm upgrade --install monitoring ...` из шага 6.3. |
+| Порт 9093 занят | Возьми другой локальный порт: `port-forward service/monitoring-kube-prometheus-alertmanager 9094:9093` и открывай `http://localhost:9094`. |
 | В Grafana не подходит пароль | Пароль читается из секрета только при первом запуске. Проверь секрет: `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}'` и декодируй, как пароль Argo CD. |
 | На панелях `No data` | Проверь имя namespace в запросе. В **Explore → Prometheus** выполни `up` — если пусто, смотри под `prometheus-...-0`. Данные появляются через 1–2 минуты после установки. |
 | Loki: `Save & test` с ошибкой | `kubectl -n monitoring get svc loki` — сервис должен существовать, порт 3100. Проверь адрес в `values-prometheus.yaml`. |
@@ -2154,7 +2216,8 @@ README должен содержать пять разделов из задан
 - инфраструктура описана кодом (Terraform, кластер AKS);
 - образ собирается в GitHub Actions и публикуется в GHCR с тегом из SHA коммита;
 - новую версию выкатывает Argo CD по коммиту в git;
-- метрики собирает Prometheus, логи — Alloy и Loki, всё видно в Grafana.
+- метрики собирает Prometheus, логи — Alloy и Loki, всё видно в Grafana;
+- оповещения от Prometheus принимает Alertmanager.
 
 ## Архитектура
 
@@ -2169,6 +2232,7 @@ flowchart LR
         argo[Argo CD] -->|выкатывает чарт| app[Flask backend]
         app --> db[(PostgreSQL + PVC)]
         prom[Prometheus] -->|метрики| app
+        prom -->|оповещения| am[Alertmanager]
         alloy[Alloy] -->|логи| loki[Loki]
         grafana[Grafana] --> prom
         grafana --> loki
@@ -2252,6 +2316,8 @@ kubectl -n monitoring label configmap guestbook-dashboard grafana_dashboard=1
    открыть http://localhost:3000 — дашборд `Guestbook`.
 6. Логи: Grafana → Explore → Loki, запрос
    `{namespace="guestbook", app="guestbook"} |= "<текст сообщения>"`.
+7. Оповещения: `kubectl -n monitoring port-forward service/monitoring-kube-prometheus-alertmanager 9093:9093`,
+   открыть `http://localhost:9093` — на вкладке Alerts есть оповещение `Watchdog`.
 
 ## Как всё удалить
 
@@ -2308,14 +2374,14 @@ terraform -chdir=terraform destroy
 
 ### Сценарий показа
 
-Заранее открой: страницу приложения, вкладку Actions на GitHub, Argo CD (port-forward 8889), Grafana (port-forward 3000), терминал в папке проекта. Проверь `kubectl config current-context`.
+Заранее открой: страницу приложения, вкладку Actions на GitHub, Argo CD (port-forward 8889), Grafana (port-forward 3000), Alertmanager (port-forward 9093), терминал в папке проекта. Проверь `kubectl config current-context`.
 
 | Шаг защиты | Что показать |
 |---|---|
 | 1. Действие и результат | Отправь сообщение `defense-<время>`, обнови страницу — оно на месте. |
 | 2. Изменение | Поменяй заголовок в `index.html` → `git pull --rebase`, `git add app`, `git commit`, `git push` → Actions → коммит бота → Argo CD (REFRESH) → Ctrl+F5 в браузере. |
 | 3. Объекты и чарт | `kubectl -n guestbook get deploy,sts,svc,pvc,secret,pods`. Открой `values.yaml` и `deployment.yaml` — покажи, как значение из values попадает в манифест. Покажи дерево в Argo CD. |
-| 4. Дашборд и логи | Дашборд `Guestbook`; в Explore найди сообщение из шага 1. |
+| 4. Дашборд, логи и оповещения | Дашборд `Guestbook`; в Explore найди сообщение из шага 1. Alertmanager (`http://localhost:9093`): покажи оповещение `Watchdog` и объясни цепочку «правило → Prometheus → Alertmanager». |
 | 5. Сбой | Два варианта ниже. |
 | 6. Вопросы | См. список ниже. |
 
@@ -2352,6 +2418,7 @@ kubectl -n guestbook describe pod <имя нового пода>
 | Почему Argo CD, а не `helm upgrade` из pipeline? | GitHub не нужен доступ к кластеру. Git — единственный источник правды: видно, кто и что менял; откат — это `git revert`. |
 | Что делает `selfHeal`? | Возвращает кластер к состоянию из git, если кто-то поправил его руками. |
 | Откуда Grafana берёт метрики пода? | Процессор и память — от kubelet (cAdvisor), состояние и перезапуски — от kube-state-metrics. Prometheus опрашивает их сам. |
+| Зачем Alertmanager и что такое `Watchdog`? | Prometheus проверяет правила и отправляет сработавшие оповещения в Alertmanager; тот группирует их, заглушает и рассылает. Получателей мы не настраивали — оповещения видны в интерфейсе. `Watchdog` горит всегда: это контрольный сигнал, что цепочка работает. |
 | Как лог попадает в Grafana? | Приложение пишет в stdout → Alloy читает лог пода через API Kubernetes → отправляет в Loki → Grafana запрашивает Loki. |
 
 **Что бы я сделал иначе в настоящем проекте** (это и есть дополнительные задания — возможно, какие-то выберем позже):
@@ -2360,7 +2427,7 @@ kubectl -n guestbook describe pod <имя нового пода>
 - Секреты — через SOPS или External Secrets, без ручных команд.
 - Вход по доменному имени с HTTPS через Ingress или Gateway API вместо голого IP.
 - Две реплики backend, чтобы удаление пода не давало простоя.
-- Свои метрики приложения и оповещения (Alertmanager).
+- Свои метрики приложения и свои правила оповещений (например, «backend недоступен дольше минуты») с отправкой из Alertmanager в почту или мессенджер.
 - Тесты в pipeline перед сборкой образа.
 - Terraform из pipeline, а не с ноутбука.
 - Мониторинг тоже под управлением Argo CD.
@@ -2390,5 +2457,6 @@ az group list --query "[?contains(name, 'avi')].name" -o tsv
 | Адрес приложения | `kubectl -n guestbook get svc guestbook` |
 | Argo CD | `kubectl -n argo-cd port-forward service/argo-cd-argocd-server 8889:443` → http://localhost:8889 |
 | Grafana | `kubectl -n monitoring port-forward service/monitoring-grafana 3000:80` → http://localhost:3000 |
+| Alertmanager | `kubectl -n monitoring port-forward service/monitoring-kube-prometheus-alertmanager 9093:9093` → `http://localhost:9093` |
 | Что не так с подом | `kubectl -n <ns> describe pod <имя>`, `kubectl -n <ns> logs <имя>` |
 | Закончить сеанс | `az aks stop --resource-group rg-finalproject-avi --name aks-finalproject-avi` |
